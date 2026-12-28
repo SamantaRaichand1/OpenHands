@@ -131,7 +131,7 @@ export function ChatInterface({
     errorType,
     errorCode,
     errorClassification,
-    removeErrorMessage,
+    dismissErrorMessage,
     setErrorMessage,
   } = useErrorMessageStore();
   const budgetLimitError = useBudgetLimitError(errorMessage);
@@ -1020,7 +1020,7 @@ export function ChatInterface({
                 link={budgetLimitError?.link ?? acpReauth.link}
                 code={errorCode}
                 classification={errorClassification}
-                onDismiss={removeErrorMessage}
+                onDismiss={dismissErrorMessage}
                 onRetry={
                   errorMessage === SERVER_CONNECTION_ERROR_MESSAGE
                     ? () => conversationWebSocket?.reconnect()

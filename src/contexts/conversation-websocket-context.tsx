@@ -78,6 +78,10 @@ import { useConversationStore } from "#/stores/conversation-store";
 import { trackError } from "#/utils/error-handler";
 import { buildUsageBreakdown } from "#/utils/conversation-metrics";
 import { getUnreadableEventFileReason } from "#/utils/unreadable-event-file-error";
+import {
+  isErrorEventDismissed,
+  latestUnrecoveredErrorEvent,
+} from "#/utils/conversation-error-banner";
 import { matchesPendingConversationId } from "#/utils/pending-task-message-link";
 import { useReadConversationFile } from "#/hooks/mutation/use-read-conversation-file";
 import useMetricsStore, { type MetricsState } from "#/stores/metrics-store";
@@ -472,6 +476,8 @@ export function ConversationWebSocketProvider({
   // the socket's `queryParams`; after the first connect the socket's own
   // cursor takes over.
   const historyAfterSeqRef = useRef<number | null>(null);
+  // Conversation whose history already seeded the error banner (below).
+  const seededErrorBannerForRef = useRef<string | null>(null);
   useEffect(() => {
     historyAfterSeqRef.current = preloadedHistory?.afterSeq ?? null;
   }, [preloadedHistory]);
@@ -526,6 +532,39 @@ export function ConversationWebSocketProvider({
       hasMore: visibleHistory.hasMore,
     });
 
+    // Seed the error banner from history once per conversation: the live
+    // socket subscribes after this page, so a ConversationErrorEvent /
+    // ServerErrorEvent inside it is never delivered again and a failed
+    // conversation reopened later showed no reason for its error status
+    // (#21096). Wait for the ordered preload (not just the display-only
+    // persisted page) so recovery events are not missed, and never
+    // resurrect a banner the user dismissed. Background refetches must
+    // not overwrite a newer live banner, hence once per conversation.
+    if (
+      conversationId &&
+      preloadedHistory &&
+      seededErrorBannerForRef.current !== conversationId
+    ) {
+      seededErrorBannerForRef.current = conversationId;
+      const historyErrorEvent = latestUnrecoveredErrorEvent(
+        visibleHistory.events,
+      );
+      if (
+        historyErrorEvent &&
+        !isErrorEventDismissed(conversationId, historyErrorEvent.id)
+      ) {
+        setErrorMessage(
+          historyErrorEvent.detail,
+          "conversation",
+          historyErrorEvent.code,
+          "classification" in historyErrorEvent
+            ? historyErrorEvent.classification
+            : null,
+          { eventId: historyErrorEvent.id, conversationId },
+        );
+      }
+    }
+
     // The first user message of a cloud start-task conversation is persisted
     // server-side and reaches us via this REST preload, not over the WebSocket
     // (which subscribes with resend_mode='since' after the latest preloaded
@@ -565,9 +604,11 @@ export function ConversationWebSocketProvider({
     }
   }, [
     visibleHistory,
+    preloadedHistory,
     addEvents,
     conversationId,
     consumeMatchingPendingMessage,
+    setErrorMessage,
   ]);
 
   // Build WebSocket URL from props.
@@ -837,6 +878,7 @@ export function ConversationWebSocketProvider({
               "conversation",
               errorEvent.code,
               classification,
+              { eventId: errorEvent.id, conversationId },
             );
           } else {
             handleNonErrorEvent();
@@ -1132,6 +1174,7 @@ export function ConversationWebSocketProvider({
               "conversation",
               errorEvent.code,
               classification,
+              { eventId: errorEvent.id, conversationId },
             );
           } else {
             handleNonErrorEvent();

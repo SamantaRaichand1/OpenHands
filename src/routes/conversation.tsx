@@ -86,8 +86,8 @@ function AppContent() {
   const setCurrentAgentState = useAgentStore(
     (state) => state.setCurrentAgentState,
   );
-  const removeErrorMessage = useErrorMessageStore(
-    (state) => state.removeErrorMessage,
+  const removeErrorMessageUnlessFor = useErrorMessageStore(
+    (state) => state.removeErrorMessageUnlessFor,
   );
 
   const recoverableDraft = usePendingTaskAttachmentsStore((state) =>
@@ -113,13 +113,15 @@ function AppContent() {
     resetConversationState();
     resetConversationRuntimeState();
     setCurrentAgentState(AgentState.LOADING);
-    removeErrorMessage();
+    // Keep a banner the history preload just seeded for this
+    // conversation; clear only a stale one from the previous.
+    removeErrorMessageUnlessFor(conversationId);
   }, [
     conversationId,
     resetConversationState,
     resetConversationRuntimeState,
     setCurrentAgentState,
-    removeErrorMessage,
+    removeErrorMessageUnlessFor,
   ]);
 
   React.useEffect(() => {
